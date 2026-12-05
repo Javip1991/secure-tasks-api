@@ -7,6 +7,8 @@ import pinoHttp from "pino-http";
 import { env } from "./config/env.js";
 import { notFound, errorHandler } from "./middlewares/errorHandler.js";
 import authRoutes from "./modules/auth/auth.routes.js"; // AUTH
+import { requireAuth } from "./middlewares/auth.js";
+import taskRoutes from "./modules/tasks/tasks.routes.js";
 
 export const app = express();
 
@@ -20,6 +22,7 @@ app.get("/health", (req, res) => res.json({ status: "ok" }));
 
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20 }); // AUTH
 app.use("/api/auth", authLimiter, authRoutes); // AUTH
+app.use("/api/tasks", requireAuth, taskRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
