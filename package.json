@@ -10,6 +10,8 @@
     "minimatch": "11.0.10"
   },
   "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
     "test": "NODE_OPTIONS=--experimental-vm-modules jest --passWithNoTests"
   },
   "repository": {
