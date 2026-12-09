@@ -164,3 +164,4 @@ vite.config.ts.timestamp-*
 .windsurf/
 skills-lock.json
 cookies.txt
+coverage/
