@@ -13,6 +13,7 @@ import { logger } from "./lib/logger.js";
 import fs from "node:fs";
 import YAML from "yaml";
 import swaggerUi from "swagger-ui-express";
+import adminRoutes from "./modules/admin/admin.routes.js";
 
 export const app = express();
 
@@ -37,6 +38,7 @@ const authLimiter = rateLimit({
 
 app.use("/api/auth", authLimiter, authRoutes); // AUTH
 app.use("/api/tasks", requireAuth, taskRoutes);
+app.use("/api/admin", requireAuth, adminRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
