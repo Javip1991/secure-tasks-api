@@ -1,22 +1,32 @@
-
 services:
   db:
     image: postgres:17
-    container_name: secure-tasks-db
-    restart: unless-stopped
     environment:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: app
       POSTGRES_DB: tasks
-    ports:
-      - "127.0.0.1:15432:5432"
-    volumes:
-      - pgdata:/var/lib/postgresql/data
+    ports: ["15432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U app -d tasks"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      # Dentro de Docker el host es el nombre del servicio (db) y el puerto interno (5432)
+      DATABASE_URL: postgresql://app:app@db:5432/tasks
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en tu archivo .env}
+      CORS_ORIGIN: http://localhost:5173
+    ports: ["3000:3000"]
+    command: ["sh", "-c", "npx prisma migrate deploy && node src/server.js"]
 
 volumes:
   pgdata:
