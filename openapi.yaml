@@ -1,0 +1,348 @@
+openapi: 3.0.3
+info:
+  title: Secure Tasks API
+  version: 1.0.0
+  description: |
+    API REST de tareas con autenticación JWT, roles y seguridad en capas.
+
+    **Cómo probarla en esta página**
+    1. Ejecuta `POST /api/auth/register` y después `POST /api/auth/login`.
+    2. Copia el `accessToken` de la respuesta.
+    3. Pulsa **Authorize** (arriba a la derecha) y pégalo, sin la palabra `Bearer`.
+    4. Prueba los endpoints de `Tasks`.
+
+    El access token dura 15 minutos. El refresh token viaja en una cookie `httpOnly`.
+servers:
+  - url: http://localhost:3000
+    description: Desarrollo local
+tags:
+  - name: Health
+  - name: Auth
+  - name: Tasks
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Comprueba que la API está viva
+      responses:
+        "200":
+          description: La API responde
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Registra un usuario nuevo
+      description: La contraseña se guarda como hash bcrypt (coste 12), nunca en claro.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Credentials"
+      responses:
+        "201":
+          description: Usuario creado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserPublic"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "409":
+          description: El email ya está registrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error:
+                  {
+                    code: EMAIL_TAKEN,
+                    message: No se pudo completar el registro,
+                  }
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Inicia sesión
+      description: |
+        Devuelve un access token (15 min) en el JSON y fija una cookie `refreshToken`
+        (`httpOnly`, `sameSite=strict`, 7 días). El error es el mismo si el email no existe
+        o si la contraseña es incorrecta, para no revelar qué cuentas existen.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Credentials"
+      responses:
+        "200":
+          description: Sesión iniciada
+          headers:
+            Set-Cookie:
+              description: Cookie `refreshToken` (httpOnly)
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessToken"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          description: Credenciales inválidas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error:
+                  { code: INVALID_CREDENTIALS, message: Credenciales inválidas }
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Renueva el access token
+      description: Usa la cookie `refreshToken` que el navegador envía automáticamente tras el login.
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Nuevo access token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessToken"
+        "401":
+          description: Refresh token ausente, inválido o caducado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Cierra la sesión
+      description: Borra la cookie `refreshToken`.
+      responses:
+        "204":
+          description: Sesión cerrada
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/tasks:
+    get:
+      tags: [Tasks]
+      summary: Lista las tareas
+      description: Un usuario ve solo las suyas. Un `ADMIN` ve las de todos.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: Página de tareas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskList"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Tasks]
+      summary: Crea una tarea
+      description: El dueño se toma siempre del token, nunca del cuerpo de la petición.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskCreate"
+      responses:
+        "201":
+          description: Tarea creada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/tasks/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      tags: [Tasks]
+      summary: Actualiza una tarea
+      description: |
+        Si la tarea no existe **o pertenece a otro usuario**, se responde 404.
+        Así no se revela la existencia de tareas ajenas (protección frente a IDOR).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskUpdate"
+      responses:
+        "200":
+          description: Tarea actualizada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [Tasks]
+      summary: Borra una tarea
+      description: Igual que PATCH, devuelve 404 si la tarea es de otro usuario.
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Tarea borrada
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: refreshToken
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string, example: NOT_FOUND }
+            message: { type: string, example: Tarea no encontrada }
+    Credentials:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: ana@test.com }
+        password: { type: string, minLength: 10, example: unaClaveLarga123 }
+    UserPublic:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+    AccessToken:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          description: JWT de acceso (15 minutos)
+    Task:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, example: Escribir los tests }
+        done: { type: boolean, example: false }
+        ownerId: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+    TaskCreate:
+      type: object
+      required: [title]
+      properties:
+        title:
+          {
+            type: string,
+            minLength: 1,
+            maxLength: 200,
+            example: Escribir los tests,
+          }
+    TaskUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        done: { type: boolean }
+    TaskList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Task"
+        total: { type: integer, example: 42 }
+        page: { type: integer, example: 1 }
+        limit: { type: integer, example: 20 }
+
+  responses:
+    ValidationError:
+      description: Datos de entrada inválidos
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              {
+                code: VALIDATION_ERROR,
+                message: La contraseña necesita 10 o más caracteres,
+              }
+    Unauthorized:
+      description: Falta el token o es inválido o ha caducado
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: { code: UNAUTHORIZED, message: Token requerido }
+    NotFound:
+      description: La tarea no existe o pertenece a otro usuario
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: { code: NOT_FOUND, message: Tarea no encontrada }
+    TooManyRequests:
+      description: Demasiadas peticiones (límite de 20 cada 15 minutos en `/api/auth`)
