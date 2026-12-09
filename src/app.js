@@ -10,6 +10,9 @@ import authRoutes from "./modules/auth/auth.routes.js"; // AUTH
 import { requireAuth } from "./middlewares/auth.js";
 import taskRoutes from "./modules/tasks/tasks.routes.js";
 import { logger } from "./lib/logger.js";
+import fs from "node:fs";
+import YAML from "yaml";
+import swaggerUi from "swagger-ui-express";
 
 export const app = express();
 
@@ -20,6 +23,12 @@ app.use(cookieParser());
 app.use(pinoHttp({ logger }));
 
 app.get("/health", (req, res) => res.json({ status: "ok" }));
+
+const openapiSpec = YAML.parse(
+  fs.readFileSync(new URL("../openapi.yaml", import.meta.url), "utf8"),
+);
+app.get("/openapi.json", (req, res) => res.json(openapiSpec));
+app.use("/docs", swaggerUi.serve, swaggerUi.setup(openapiSpec));
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
